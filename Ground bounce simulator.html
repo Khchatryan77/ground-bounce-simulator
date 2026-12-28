@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ground bounce simulator</title>
+<meta name="claude:search" content="Interactive ground bounce and simultaneous switching noise simulator for PCB designers. Change the number of outputs, load, edge time, package inductance, ground pins and logic levels, and see the internal ground voltage, what a clock input sees and how much noise margin is used. Green circuit-board drawing with an oscilloscope-style plot, presets, a sweep chart and a list of fixes.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wght@500;600&family=Hanken+Grotesk:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c120f);--ink:light-dark(#131a16,#e9efe9);--soft:light-dark(#4d5a53,#a4b2a9);--line:light-dark(#d3dad5,#2b3831);--wash:light-dark(#f1f4f0,#141d18);
+--mask:light-dark(#0b5a3c,#0a4a32);--silk:#f3f8f1;--cu:#e39a63;--trace:light-dark(#b4531a,#eb9a62);--ghost:light-dark(#8b9790,#728078);--bad:light-dark(#b3171f,#ff8a86);--badbg:light-dark(#fbe3e2,#3d1719);--warnbg:light-dark(#fbeccb,#3a2c0e);--okbg:light-dark(#dcefe3,#123524)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.num{font-family:Saira,"Arial Narrow",system-ui,sans-serif;font-weight:600;line-height:1.08;margin:0}
+h1{font-size:clamp(30px,4.6vw,44px)}h2{font-size:clamp(23px,3vw,30px)}h3{font-size:17px;line-height:1.25}
+p{margin:0;max-width:68ch}.soft{color:var(--soft)}.small{font-size:14px}
+.band{padding:clamp(22px,3.2vw,44px) max(4vw,16px)}.in{max-width:1240px;margin:auto}
+button,select,input{font:inherit;color:inherit}
+button,select{min-height:44px;border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:0 14px;cursor:pointer}
+button:disabled{color:var(--ghost);cursor:default}button:hover:enabled,select:hover{border-color:var(--soft)}button[aria-pressed=true]{background:var(--mask);color:var(--silk);border-color:var(--mask)}
+:focus-visible{outline:3px solid var(--trace);outline-offset:2px}
+.scroll{overflow-x:auto}svg{display:block;width:100%}svg text{font-family:"Hanken Grotesk",system-ui,sans-serif;fill:var(--ink)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+header.band{padding-bottom:16px}header p{margin:8px 0 16px}
+.pre{display:flex;flex-wrap:wrap;gap:8px}.pre button{font-weight:500;line-height:1.2;padding-block:6px}
+</style>
+<header class="band"><div class="in">
+<h1>Ground bounce simulator</h1>
+<p>When outputs switch together, their current pushes the chip's own ground up and down. Change an input and see how far it moves, and whether a clock input is fooled.</p>
+<div class="pre" id="presets" role="group" aria-label="Start from an example"></div>
+</div></header>
+
+<style>
+.bench{display:grid;grid-template-columns:minmax(250px,330px) minmax(0,1fr);gap:clamp(18px,2.6vw,36px);align-items:start}
+.bench-band{padding-top:0}
+#controls{order:0}
+fieldset{border:0;border-top:2px solid var(--ink);margin:0 0 18px;padding:10px 0 0}legend{float:left;width:100%;padding:0;font:600 17px/1.2 Saira,sans-serif;margin-bottom:6px}legend+*{clear:both}
+.f{display:grid;grid-template-columns:minmax(0,1fr) 88px;column-gap:10px;align-items:center;padding:5px 0}
+.f label{font-size:15px;line-height:1.25}.f .u{color:var(--soft)}
+.f input[type=number],.lv input{width:100%;height:38px;border:1px solid var(--line);border-radius:6px;background:var(--bg);text-align:right;padding:0 8px;font-variant-numeric:tabular-nums}
+input[type=range]{grid-column:1/-1;width:100%;height:30px;margin:0;accent-color:var(--trace);cursor:pointer}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:4px 0 8px}.seg button{font-size:14px;line-height:1.15;padding:4px 8px}
+.lv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px;margin-top:8px}.lv label{font-size:13px;color:var(--soft)}
+#controls select{width:100%;font-size:15px;padding:0 8px}
+.err{color:var(--bad);font-size:14px;min-height:0}
+#board{background:var(--mask);color:var(--silk);border-radius:10px 10px 0 0;padding:18px 20px 0;overflow:hidden;display:grid;grid-template-columns:minmax(150px,210px) minmax(0,1fr);gap:8px 18px}
+#board svg text{fill:var(--silk);font-size:14px}#board .num{font-size:clamp(40px,5vw,62px);white-space:nowrap}
+#board dl{margin:12px 0 16px;display:grid;gap:7px;font-size:14px;line-height:1.25}#board dt{opacity:.82}#board dd{margin:0;font:600 17px/1.2 Saira,sans-serif}
+#verdict{position:sticky;top:0;z-index:3;padding:13px 20px;font-weight:500;border-radius:0 0 10px 10px;margin-bottom:16px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 14px;align-items:center}
+#verdict b{font:600 21px/1.15 Saira,sans-serif}#verdict.ok{background:var(--okbg)}#verdict.thin{background:var(--warnbg)}#verdict.bad{background:var(--badbg)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 6px}.bar .soft{margin-left:auto;font-size:14px}
+#scope{touch-action:pan-y;cursor:crosshair}
+#verdict i{display:none;font:600 21px/1.15 Saira,sans-serif}.stuck #verdict i{display:inline}.stuck #verdict{grid-template-columns:auto auto minmax(0,1fr);border-radius:0 0 10px 10px;box-shadow:0 1px 0 var(--line)}
+#help{margin-top:26px}#help p{margin:4px 0 8px}#fixes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));column-gap:26px}
+.fx{display:grid;grid-template-columns:minmax(0,1fr) auto 74px;gap:3px 14px;align-items:center;padding:8px 0;border-top:1px solid var(--line);line-height:1.3}
+.fx .t{grid-area:2/1/3/3;height:10px;background:color-mix(in srgb,var(--ghost) 26%,transparent);border-radius:3px;overflow:hidden}.fx .t i{display:block;height:100%;background:var(--trace);border-radius:0 3px 3px 0}
+.fx .v{grid-area:1/2;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:500;text-align:right}.fx button{padding:0 10px;font-size:14px;grid-column:3;grid-row:1/3}
+@media(max-width:980px){#board{grid-template-columns:minmax(0,1fr)}#board dl{grid-template-columns:1fr 1fr;margin:8px 0 4px}#board svg text{font-size:16px}}
+@media(max-width:640px){.bench{display:flex;flex-direction:column;align-items:stretch;gap:0}#results{display:contents}#controls{order:4;margin-top:26px}#help{order:5}#verdict{order:1}.bar{order:2}#scope{order:3}
+#board{grid-template-columns:minmax(0,1fr);padding:14px 16px 0}#board dl{grid-template-columns:1fr 1fr;margin:6px 0 4px}#board svg text{font-size:18px}
+#verdict,.stuck #verdict{padding:10px 16px;grid-template-columns:auto minmax(0,1fr);font-size:15px;line-height:1.3}#verdict span{grid-column:1/-1}}
+</style>
+<section class="band bench-band"><div class="in bench" id="bench">
+<form id="controls" autocomplete="off" aria-label="Inputs"></form>
+<div id="results">
+  <div id="board">
+    <div>
+      <div class="small">Largest bounce of the chip's ground</div>
+      <div class="num" id="big">0 mV</div>
+      <dl id="facts"></dl>
+    </div>
+    <svg id="pcb" viewBox="0 0 560 292" role="img" aria-label="Circuit: a chip on a ground plane. Load current flows through the output pin, the closed switch and the ground pin inductance back to the plane."></svg>
+  </div>
+  <div id="verdict" class="ok" aria-live="polite" aria-atomic="true"><i aria-hidden="true"></i><b></b><span></span></div>
+  <div class="bar">
+    <button type="button" id="play">Play slowly</button>
+    <button type="button" id="hold">Hold trace to compare</button>
+    <button type="button" id="undo">Undo</button>
+    <button type="button" id="copy">Copy results</button>
+    <span class="soft" id="tread"></span>
+  </div>
+  <svg id="scope" height="520" role="img" aria-label="Three traces against time: output pin, internal ground, and the clock as the chip sees it"></svg>
+  <div id="help"><h2>What helps most from here</h2>
+  <p class="soft small">Each row makes one change and keeps your other inputs. The bar is the bounce that remains.</p>
+  <div id="fixes"></div></div>
+</div>
+</div></section>
+
+<style>.wash{background:var(--wash)}</style>
+<style>.sw{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:12px 0 4px}.sw select{font-weight:500}.key{display:inline-flex;gap:8px;align-items:center;font-size:14px}.key i{width:26px;border-top:3px solid var(--trace)}.key i.b{border-top:2px dashed var(--soft)}</style>
+<section class="band"><div class="in">
+<h2>Sweep one input</h2>
+<div class="sw"><label for="sweepBy">Change only</label><select id="sweepBy"></select><span class="key"><i></i>this circuit</span><span class="key"><i class="b"></i>the book's formula</span></div>
+<svg id="sweep" height="340" role="img" aria-label="Margin used against the chosen input"></svg>
+<p class="soft small" id="sweepNote"></p>
+</div></section>
+
+<style>
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:26px 48px;margin-top:18px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:9px 0 9px 12px;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.3}th{font-weight:500;color:var(--soft);font-size:14px}th:first-child,td:first-child{text-align:left;padding-left:0}
+.eq{font:600 20px/1.35 Saira,sans-serif;margin:4px 0 6px}.li{display:grid;gap:12px;align-content:start}td:not(:first-child){white-space:nowrap}
+</style>
+<section class="band wash"><div class="in">
+<h2>How far to trust it</h2>
+<div class="two">
+<div>
+<h3>Checked against the book</h3>
+<table id="check" style="margin-top:6px"><thead><tr><th>Case</th><th>Book measured</th><th>Book formula</th><th>This circuit</th></tr></thead><tbody></tbody></table>
+<p class="small soft" style="margin-top:10px">Measured value: Johnson &amp; Graham, High-Speed Digital Design (1993), example 2.6. The formula assumes the bounce does not slow the current down. That holds for small bounce. For large bounce it gives impossible answers, because the chip's ground cannot move further than the output swing for long. This circuit includes that effect.</p>
+</div>
+<div class="li">
+<div><h3>Short trace: capacitor load</h3><p class="eq">V = L · N · C · 1.52 · ΔV / T²</p><p class="small soft">Half the edge time gives four times the bounce.</p></div>
+<div><h3>Long trace: it looks like a resistor Z₀</h3><p class="eq">V = L · N · ΔV / (T · Z₀)</p><p class="small soft">Half the edge time gives two times the bounce.</p></div>
+</div>
+<div class="li small">
+<h3 style="font-size:17px">What the model leaves out</h3>
+<p>Real drivers are not a fixed resistor. The trace has its own inductance, and other losses damp the ringing, so late ringing can look stronger here than on a real board.</p>
+<p>Real pins have protection diodes that start to conduct about 0.7 V beyond ground or supply. They are not in the model, so read results above about 1 V as “far too much”, not as an exact voltage.</p>
+<p>All outputs switch at exactly the same moment. This is the worst case.</p>
+<p>The supply pins are assumed to have the same inductance as the ground pins. Ground pins placed side by side share magnetic field, so the model uses a coupling of 0.4 for them. Each ground pin has 20 mΩ of resistance.</p>
+<p>A very short glitch may be too fast for a slow input to react to. Treat “not safe” as a reason to measure, not as proof of failure.</p>
+<p>“Safe” here means the bounce uses at most half of the margin. That limit is this page's own choice, not a standard.</p>
+<p>Edge time, driver resistance and package inductance in the ESP32-S3 and connector examples, and driver resistance in the book examples, are estimates. Replace them with IBIS or measured values when you have them.</p>
+</div>
+</div>
+</div></section>
+
+<script id="model">
+/* Pure model. SI units inside. Falling edge: N loads discharge through the driver into the die ground,
+   then through the ground pins to the plane, and partly through on-die capacitance and the supply pins. */
+const erf=x=>{const s=x<0?-1:1;x=Math.abs(x);if(x>5.8)return s;
+  if(x<2.2){let t=x,a=x;for(let n=1;n<60;n++){t*=-(x*x)/n;const d=t/(2*n+1);a+=d;if(Math.abs(d)<1e-16)break}return s*a*1.1283791670955126}
+  let f=0;for(let k=60;k>0;k--)f=k/2/(x+f);return s*(1-Math.exp(-(x*x))/(x+f)*0.5641895835477563)};
+const pinL=(L,k,near)=>L*(1+(k-1)*(near?0.4:0))/k;
+const groundL=p=>pinL(p.L,p.pins,p.near)+p.Lb;
+const solve=(A,m)=>{const n=A.length,w=2*n,M=A.map((r,i)=>[...r,...r.map((_,j)=>i===j?1:0)]);
+  for(let c=0;c<n;c++){let q=c;for(let r=c+1;r<n;r++)if(Math.abs(M[r][c])>Math.abs(M[q][c]))q=r;[M[c],M[q]]=[M[q],M[c]];const d=M[c][c];for(let j=0;j<w;j++)M[c][j]/=d;
+    for(let r=0;r<n;r++)if(r!==c){const f=M[r][c];if(f)for(let j=0;j<w;j++)M[r][j]-=f*M[c][j]}}
+  return M.map(r=>r.slice(n))};
+/* p: N, C[F], T[s], dV[V], Ron, Rs, Z0 (0 = capacitor load), L, pins, near, Lb [H], Cd[F] */
+function simulate(p,span,n=4000){
+  const Lg=Math.max(groundL(p),1e-12),Lv=Lg,line=p.Z0>0,Ct=line?1:p.N*p.C,Rt=(p.Ron+p.Rs+(p.Z0||0))/p.N,rg=.02/p.pins,Cd=p.Cd,s=p.T/2.5631,t0=2.3*p.T,h=span/(n-1);
+  const u=t=>{const a=.5*(1-erf((t-t0)/(s*Math.SQRT2)));return p.dV*a},u0=p.dV/u(0);
+  let A,B,x;
+  if(Cd>0){A=[[0,-1/Ct,-1/Ct,0],[1/Lg,-(Rt+rg)/Lg,-Rt/Lg,0],[1/Lv,-Rt/Lv,-(Rt+rg)/Lv,-1/Lv],[0,0,1/Cd,0]];B=[0,-1/Lg,-1/Lv,0];x=[p.dV,0,0,0]}
+  else{A=[[0,-1/Ct],[1/Lg,-(Rt+rg)/Lg]];B=[0,-1/Lg];x=[p.dV,0]}
+  const m=x.length,I=(g)=>A.map((r,i)=>r.map((v,j)=>(i===j?1:0)+g*v)),Mi=solve(I(-h/2)),Mp=I(h/2);
+  const P=Mi.map(r=>Mp[0].map((_,j)=>r.reduce((a,v,k)=>a+v*Mp[k][j],0))),Q=Mi.map(r=>r.reduce((a,v,k)=>a+v*B[k],0)*h/2);
+  const t=new Float64Array(n),vo=new Float64Array(n),vg=new Float64Array(n),vp=new Float64Array(n),ig=new Float64Array(n);
+  let uo=u(0)*u0;
+  for(let k=0;k<n;k++){const tk=k*h,un=u(tk)*u0;
+    if(k){const y=new Array(m);for(let i=0;i<m;i++){let a=Q[i]*(uo+un);for(let j=0;j<m;j++)a+=P[i][j]*x[j];y[i]=a}x=y;uo=un}
+    const it=x[1]+(m>2?x[2]:0),g=x[0]-un-it*Rt;
+    t[k]=tk;ig[k]=it;vg[k]=g;vp[k]=m>2?g-x[3]:0;vo[k]=x[0]-(line?it/p.N*p.Z0:0)}
+  if(p.rise)for(let k=0;k<n;k++){const g=vg[k];vg[k]=-vp[k];vp[k]=-g;vo[k]=p.dV-vo[k]}
+  return{t,vo,vg,vp,ig,t0,Lg}}
+const need=p=>{const L=groundL(p),R=(p.Ron+p.Rs+(p.Z0||0))/p.N,C=p.Z0>0?1e30:p.N*p.C;
+  return 2.3*p.T+Math.max(4*p.T,p.Z0>0?6*L/R:Math.max(4*R*C,3*6.283*Math.sqrt(L*C)))};
+const formula=p=>p.rise&&!(p.Cd>0)?0:p.Z0>0?groundL(p)*p.N*p.dV/(p.T*p.Z0):groundL(p)*1.52*p.dV*p.N*p.C/(p.T*p.T);
+function measure(p,span,n){
+  const r=simulate(p,span||need(p),n),a=p.cmos?.5:0,k=r.t.length,h=r.t[1];r.nz=new Float64Array(k);
+  let gx=0,gn=0,nx=0,nn=0,ix=0,wH=0,wL=0,t1=null,t2=null;
+  const hi=p.VOH-p.VIH,lo=p.VIL-p.VOL,sw=p.Z0>0?p.dV*p.Z0/(p.Ron+p.Rs+p.Z0):p.dV,f=p.rise?v=>1-v/sw:v=>1-(p.dV-v)/sw;
+  for(let i=0;i<k;i++){const g=r.vg[i],z=(1-a)*g+a*r.vp[i];r.nz[i]=z;if(g>gx)gx=g;if(g<gn)gn=g;if(z>nx)nx=z;if(z<nn)nn=z;if(r.ig[i]>ix)ix=r.ig[i];
+    if(z>hi)wH+=h;if(-z>lo)wL+=h;if(t1===null&&f(r.vo[i])<.9)t1=r.t[i];if(t2===null&&f(r.vo[i])<.1)t2=r.t[i]}
+  const uH=nx<=0?0:hi>0?nx/hi:Infinity,uL=nn>=0?0:lo>0?-nn/lo:Infinity;
+  return Object.assign(r,{up:gx,down:-gn,big:Math.max(gx,-gn),nUp:nx,nDown:-nn,ipk:ix,wH,wL,uH,uL,used:Math.max(uH,uL),hi,lo,edge:t2===null?NaN:t2-t1})}
+</script>
+<script>
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const LEV=[['74HCT, 5 V',3.84,.33,2,.8],['74AS TTL, 5 V',2.5,.5,2,.8],['74HC, 4.5 V',3.84,.33,3.15,1.35],['LVTTL, 3.3 V',2.4,.4,2,.8],['ESP32-S3 reads W25Q flash',3.1,.2,2.475,.825],['W25Q flash reads ESP32-S3',2.64,.33,2.31,.99],['microSD reads ESP32-S3',2.64,.33,2.06,.825],['1.8 V CMOS (JESD8-7A)',1.35,.45,1.17,.63]];
+const FL=[
+['Outputs that switch',[['N','Outputs switching together','',1,32,'int'],['C','Load on each output','pF',2,300,'log'],['Z0','Trace impedance','Ω',30,120,'lin'],['T','Output edge time, 10–90%','ns',.3,10,'log'],['dV','Voltage swing','V',1,5,'lin1'],['Ron','Driver resistance','Ω',5,100,'lin'],['Rs','Series resistor','Ω',0,100,'lin']]],
+['Path from chip to ground plane',[['L','Inductance of one ground pin','nH',.05,50,'log'],['pins','Ground pins','',1,16,'int'],['Lb','Board part: trace, via or wire','nH',.05,150,'log0'],['Cd','Capacitance inside the chip','pF',10,10000,'log0']]]];
+const FD={};FL.forEach(g=>g[1].forEach(f=>FD[f[0]]={id:f[0],n:f[1],u:f[2],a:f[3],b:f[4],k:f[5]}));
+const PK=[['Choose a package…',0],['DIP, 14 pins',8],['DIP, 68 pins',35],['PLCC, 68 pins',7],['Bond wire on substrate',1],['Solder bump (flip-chip)',.1]];
+const PR=[
+['Book example: 74HC174',{N:3,C:20,Z0:50,T:4.7,dV:5,Ron:50,Rs:0,L:8,pins:1,near:0,Lb:0,Cd:0,line:0,rise:0,cmos:0,lev:0}],
+['Book: octal latch, heavy load',{N:8,C:160,Z0:50,T:1.7,dV:3.7,Ron:15,Rs:0,L:8,pins:1,near:0,Lb:0,Cd:0,line:0,rise:0,cmos:0,lev:1}],
+['ESP32-S3 driving 4 flash lines',{N:4,C:10,Z0:50,T:1.5,dV:3.3,Ron:30,Rs:0,L:1,pins:4,near:0,Lb:.2,Cd:500,line:0,rise:0,cmos:1,lev:4}],
+['Connector, one ground pin',{N:6,C:15,Z0:50,T:1.5,dV:3.3,Ron:30,Rs:0,L:2,pins:1,near:0,Lb:1,Cd:0,line:0,rise:0,cmos:1,lev:6}],
+['Breadboard, 10 cm ground wire',{N:8,C:20,Z0:50,T:4.7,dV:5,Ron:50,Rs:0,L:8,pins:1,near:0,Lb:100,Cd:0,line:0,rise:0,cmos:1,lev:2}]];
+const lv=i=>({VOH:LEV[i][1],VOL:LEV[i][2],VIH:LEV[i][3],VIL:LEV[i][4]});
+const mk=o=>({...o,...lv(o.lev)});
+let S=mk(PR[0][1]),preset=0,held=null,R=null,cur=null,raf=0,sweepBy='T';
+const si=s=>({N:s.N,C:s.C*1e-12,T:s.T*1e-9,dV:s.dV,Ron:s.Ron,Rs:s.Rs,Z0:s.line?s.Z0:0,L:s.L*1e-9,pins:s.pins,near:!!s.near,Lb:s.Lb*1e-9,Cd:s.Cd*1e-12,rise:!!s.rise,cmos:!!s.cmos,VOH:s.VOH,VOL:s.VOL,VIH:s.VIH,VIL:s.VIL});
+const sig=(v,d=3)=>v===0?0:+(+v).toPrecision(d);
+const fV=v=>{const a=Math.abs(v),m=v<0?'−':'';return a<.0005?'0 mV':a<.9995?m+sig(a*1e3,a<.0995?2:3)+' mV':m+a.toFixed(2)+' V'};
+const fT=t=>t*1e9<1?Math.round(t*1e12)+' ps':sig(t*1e9,3)+' ns',fP=u=>!isFinite(u)?'all':u>9.99?Math.round(u)+' times':Math.round(u*100)+'%';
+
+const past=[];let lastKey='',lastAt=0;
+const keep=k=>{const n=Date.now();if(!(k&&k===lastKey&&n-lastAt<900)){past.push([S,preset]);if(past.length>60)past.shift()}lastKey=k;lastAt=n};
+$('undo').addEventListener('click',()=>{const q=past.pop();if(q){[S,preset]=q;lastKey='';go()}});
+
+/* ---------- controls ---------- */
+const toP=(f,v)=>{if(f.k==='log'||f.k==='log0'){if(v<f.a)return 0;return(f.k==='log0'?20:0)+Math.log(v/f.a)/Math.log(f.b/f.a)*(f.k==='log0'?980:1000)}return(v-f.a)/(f.b-f.a)*1000};
+const fromP=(f,p)=>{p=+p;if(f.k==='log0'){if(p<10)return 0;return sig(f.a*Math.pow(f.b/f.a,Math.max(0,p-20)/980),2)}if(f.k==='log')return sig(f.a*Math.pow(f.b/f.a,p/1000),2);const v=f.a+(f.b-f.a)*p/1000;return f.k==='lin1'?Math.round(v*10)/10:Math.round(v)};
+const seg=(k,a,b,l)=>`<div class="seg" role="group" aria-label="${l}"><button type="button" data-k="${k}" data-v="0">${a}</button><button type="button" data-k="${k}" data-v="1">${b}</button></div>`;
+const field=f=>`<div class="f" id="row-${f[0]}"><label for="n-${f[0]}">${f[1]}${f[2]?` <span class="u">(${f[2]})</span>`:''}</label><input type="number" id="n-${f[0]}" step="any" min="0" inputmode="decimal"><input type="range" id="r-${f[0]}" min="0" max="1000" step="1" aria-label="${f[1]}"></div>`;
+$('controls').innerHTML=FL.map((g,i)=>`<fieldset><legend>${g[0]}</legend><div></div>`+(i?`<select id="pkg" aria-label="Package, sets the pin inductance">${PK.map((p,j)=>`<option value="${j}">${p[0]}${j?`: ${p[1]} nH`:''}</option>`).join('')}</select>`:seg('rise','High to low','Low to high','Direction')+seg('line','Short trace (capacitor)','Long trace (line)','Load type'))+g[1].map(field).join('')+(i?seg('near','Ground pins spread out','Pins side by side','Ground pin position'):'')+'</fieldset>').join('')+
+`<fieldset><legend>Input that must not be fooled</legend><div></div><select id="lev" aria-label="Logic levels">${LEV.map((l,i)=>`<option value="${i}">${l[0]}</option>`).join('')}<option value="-1">My own levels</option></select>
+<div class="lv">${[['VOH','VOH min (V)'],['VIH','VIH (V)'],['VIL','VIL (V)'],['VOL','VOL max (V)']].map(a=>`<div><label for="l-${a[0]}">${a[1]}</label><input type="number" id="l-${a[0]}" step="0.01" min="0" inputmode="decimal"></div>`).join('')}</div>
+<div style="height:8px"></div>${seg('cmos','TTL: compares with ground','CMOS: half supply, half ground','Threshold reference')}</fieldset><div class="err" id="err" role="alert"></div>`;
+$('presets').innerHTML=PR.map((p,i)=>`<button type="button" data-i="${i}">${p[0]}</button>`).join('');
+$('sweepBy').innerHTML=['T','N','C','Z0','L','pins','Lb','Rs','Ron','Cd','dV'].map(k=>`<option value="${k}">${FD[k].n}</option>`).join('');
+
+function sync(skip){
+  for(const k in FD){const f=FD[k];if(skip!=='n-'+k)$('n-'+k).value=S[k];if(skip!=='r-'+k)$('r-'+k).value=Math.min(1000,Math.max(0,toP(f,S[k])));$('r-'+k).setAttribute('aria-valuetext',S[k]+' '+f.u)}
+  for(const k of['VOH','VOL','VIH','VIL'])if(skip!=='l-'+k)$('l-'+k).value=S[k];
+  $('lev').value=S.lev;const q=PK.findIndex((p,i)=>i&&p[1]===S.L);$('pkg').value=q<0?0:q;
+  $('row-C').hidden=!!S.line;$('row-C').style.display=S.line?'none':'';$('row-Z0').style.display=S.line?'':'none';
+  document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===(S[b.dataset.k]?1:0)));
+  document.querySelectorAll('#presets button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.i===preset))}
+function set(k,v,skip){keep(k);S={...S,[k]:v};preset=-1;$('err').textContent='';go(skip)}
+$('controls').addEventListener('submit',e=>e.preventDefault());
+$('controls').addEventListener('input',e=>{const id=e.target.id,k=id.slice(2);
+  if(id==='lev'){const i=+e.target.value;keep('lev');S={...S,lev:i,...(i>=0?lv(i):{})};preset=-1;return go()}
+  if(id==='pkg'){const v=PK[+e.target.value][1];if(v)set('L',v);return}
+  if(id[0]==='r')return set(k,fromP(FD[k],e.target.value),id);
+  const v=e.target.value===''?NaN:+e.target.value;
+  if(id[0]==='l'){if(!(v>=0&&v<=20)){$('err').textContent='Enter a voltage from 0 to 20 V.';return}keep(k);S={...S,[k]:v,lev:-1};preset=-1;$('err').textContent='';return go(id)}
+  const f=FD[k],lo=f.k==='log0'||k==='Rs'?0:k==='N'||k==='pins'?1:f.a*.1,hi=k==='N'||k==='pins'?200:f.b*5;
+  if(!(v>=lo&&v<=hi)){$('err').textContent=`${f.n}: enter a value from ${sig(lo)} to ${sig(hi)}${f.u?' '+f.u:''}.`;return}
+  set(k,f.k==='int'?Math.round(v):v,id)});
+$('controls').addEventListener('focusout',()=>{$('err').textContent='';sync()});
+$('controls').addEventListener('click',e=>{const b=e.target.closest('.seg button');if(b)set(b.dataset.k,+b.dataset.v)});
+$('presets').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;keep('');preset=+b.dataset.i;S=mk(PR[preset][1]);$('err').textContent='';go()});
+
+/* ---------- board drawing ---------- */
+const coil=(x,y,h,n)=>{let d=`M${x} ${y}`;const q=h/n;for(let i=0;i<n;i++)d+=` a${q*.62} ${q/2} 0 0 1 0 ${q}`;return d};
+function board(){
+  const i=cur===null?R.kPeak:cur,g=R.vg[i],I=R.ig[i]/(R.ipk||1),lim=Math.max(R.big,1e-9),dy=-Math.max(-1,Math.min(1,g/lim))*16*Math.min(1,.35+R.big/S.dV*2),ry=150+dy,rise=S.rise,w=1.5+6*Math.max(0,I),yT=S.line?130:174,yB=S.line?206:186;
+  const loop=rise?'M232 32 V72 H284 V110 H480 V'+yT+' M480 '+yB+' V252':`M480 ${yT} V110 H284 V${ry} H232 V194 M232 238 V262 H480 V${yB}`;
+  const capN=S.line?0:Math.min(4,S.N);
+  $('pcb').innerHTML=`
+<rect x="0" y="252" width="560" height="40" fill="#e39a63"/><text x="16" y="278" style="fill:#2a1405;font-weight:600">Ground plane, 0 V</text>
+<rect x="128" y="42" width="220" height="142" rx="5" fill="#121614"/><rect x="146" y="58" width="184" height="110" fill="#2b342f"/><circle cx="138" cy="52" r="3.5" fill="#f3f8f1" opacity=".7"/>
+<g stroke="#cfd8d1" stroke-width="5"><path d="M108 104H128M348 110H368M232 32V42M232 184V194" /></g>
+<g fill="none" stroke="#f3f8f1" stroke-width="2"><path d="M20 104H176M368 110H480M154 72H322M232 42V72"/><path d="${coil(232,8,24,3)}"/>
+<path d="M154 ${ry}H322" stroke-width="4"/><path d="M170 120V${ry}M232 ${ry}V194"/><path d="${coil(232,194,44,4)}" stroke-width="3"/><path d="M232 238V252"/>
+<path d="M176 92L206 112L176 132Z" fill="#2b342f"/><path d="M170 120H176"/>
+<path d="M284 110H348"/><path d="${rise?'M284 72V110':'M284 72V80L298 104'}"/><path d="${rise?`M284 ${ry}V${ry-8}L298 ${ry-32}`:`M284 110V${ry}`}"/>
+${S.Cd>0?`<path d="M310 72V106M302 106H318M302 112H318M310 112V${ry}"/>`:''}
+${S.line?`<path d="M480 110V130M480 206V252"/><rect x="470" y="130" width="20" height="76" fill="#0b5a3c"/>`:Array.from({length:capN},(_,j)=>{const x=480+(j-(capN-1)/2)*0+j*5;return j?'':`<path d="M480 110V174M462 174H498M462 186H498M480 186V252"/>`}).join('')}</g>
+<path d="${rise?coil(232,8,24,3):coil(232,194,44,4)}" fill="none" stroke="#ffc48f" stroke-width="4"/><path d="${loop}" fill="none" stroke="#ffc48f" stroke-width="${w.toFixed(1)}" stroke-linejoin="round" stroke-linecap="round" opacity=".92"/>
+<text x="20" y="92">Clock in</text><text x="246" y="28">supply pin</text><text x="376" y="98">${S.N} output${S.N>1?'s':''}</text>
+<text x="506" y="${S.line?172:176}">${S.line?S.Z0+' Ω':S.C+' pF'}</text><text x="506" y="${S.line?192:196}">each</text>
+<text x="262" y="214">${sig(R.Lg*1e9,3)} nH</text><text x="262" y="234">to the plane</text>
+<path d="M206 ${ry+4}V248M201 ${ry+10}L206 ${ry+3}L211 ${ry+10}M201 242L206 249L211 242" fill="none" stroke="#f3f8f1" stroke-width="1.5"/>
+<text x="196" y="214" text-anchor="end">Chip ground</text><text x="196" y="234" text-anchor="end" style="font-weight:600">${g>=0?'+':'−'}${fV(Math.abs(g))}</text>`}
+
+/* ---------- scope ---------- */
+const nice=[.4,.5,.6,.8,1,1.5,2,3,4,5,6,8,10,15,20,30,40,50,60,80,100,150,200,300,500],vdiv=[.01,.02,.05,.1,.2,.5,1,2,5];
+const line=(X,Y,t,v,step)=>{let d='';for(let i=0;i<t.length;i+=step)d+=(i?'L':'M')+X(t[i]).toFixed(1)+' '+Y(v[i]).toFixed(1);return d};
+const clk=(p,t,tB,z)=>{const s=.35e-9;return p.VOL+(p.VOH-p.VOL)*.5*(1+erf((t-tB)/s))-z};
+let G=null;
+function scope(){
+  const W=Math.max(300,$('scope').clientWidth),l=74,r=W-10,span=R.span,X=t=>l+(t/span)*(r-l),p=si(S),H=[[34,100],[176,130],[352,170]],tot=H[2][0]+H[2][1]+34;
+  $('scope').setAttribute('viewBox',`0 0 ${W} ${tot}`);$('scope').setAttribute('height',tot);
+  const oA=[R,held?.R].filter(Boolean),oT=Math.max(S.dV,...oA.map(q=>q.vo.reduce((a,b)=>Math.max(a,b)))),oB=Math.min(0,...oA.map(q=>q.vo.reduce((a,b)=>Math.min(a,b)))),oP=(oT-oB)*.07,Y0=v=>H[0][0]+H[0][1]*(1-(v-oB+oP)/(oT-oB+2*oP));
+  const gm=Math.max(R.big,held?held.R.big:0,1e-3),dv=vdiv.find(d=>d*2>=gm*1.03)||10,Y1=v=>H[1][0]+H[1][1]*(.5-Math.max(-2.15,Math.min(2.15,v/dv))/4.3);
+  const top=Math.max(p.VOH+Math.min(R.nDown,p.VOH*.5),p.VIH)*1.08+.05,bot=Math.min(0,p.VOL-R.nUp)-.05,Y2=v=>H[2][0]+H[2][1]*(1-(Math.max(bot,Math.min(top,v))-bot)/(top-bot));
+  G={X,Y0,Y1,Y2,l,r,span,H};
+  const step=Math.max(1,Math.floor(R.t.length/1600)),tB=R.tB,n=R.t.length,cp=new Float64Array(n),cs=new Float64Array(n),ls=new Float64Array(n);
+  for(let i=0;i<n;i++){cp[i]=clk(p,R.t[i],tB,0);cs[i]=cp[i]-R.nz[i];ls[i]=p.VOL-R.nz[i]}
+  let bad='';const flag=(test)=>{let a=-1;for(let i=0;i<=n;i++){const b=i<n&&test(i);if(b&&a<0)a=i;if(!b&&a>=0){const x=X(R.t[a]),w=Math.max(2,X(R.t[i-1])-x);bad+=`<rect x="${x.toFixed(1)}" y="${H[2][0]}" width="${w.toFixed(1)}" height="${H[2][1]}" fill="var(--bad)" opacity=".2"/>`;a=-1}}};
+  flag(i=>R.nz[i]>R.hi&&R.t[i]>tB+.8e-9);flag(i=>-R.nz[i]>R.lo);
+  const grid=H.map(h=>Array.from({length:11},(_,i)=>`<path d="M${(l+i*(r-l)/10).toFixed(1)} ${h[0]}V${h[0]+h[1]}"/>`).join('')+`<path d="M${l} ${h[0]}H${r}M${l} ${h[0]+h[1]}H${r}"/>`).join('');
+  const tick=(y,s)=>`<text x="${l-8}" y="${(y+4.5).toFixed(1)}" text-anchor="end" style="fill:var(--soft)">${s}</text>`;
+  const ttl=(y,a,b)=>`<text x="${l}" y="${y}" style="font-weight:600">${a}</text>${b}`;
+  const hs=held?.R,hst=held?Math.max(1,Math.floor(hs.t.length/1200)):1,cl=`clip-path="url(#sc)"`;
+  const narrow=W<460;
+  $('scope').innerHTML=`<defs><clipPath id="sc"><rect x="${l}" y="0" width="${r-l}" height="${tot}"/></clipPath></defs><style>#scope text{font-size:14px}</style>
+<g stroke="var(--line)" fill="none">${grid}</g>
+${ttl(22,`Output pin${S.N>1?'s':''}`,'')}${tick(Y0(S.dV),S.dV+' V')}${tick(Y0(0),'0 V')}
+${held?`<path ${cl} d="${line(X,Y0,hs.t,hs.vo,hst)}" fill="none" stroke="var(--ghost)" stroke-width="2" stroke-dasharray="5 4"/>`:''}
+<path d="${line(X,Y0,R.t,R.vo,step)}" fill="none" stroke="var(--ink)" stroke-width="2"/>
+${ttl(164,narrow?'Chip ground':'Chip ground, measured from the plane',narrow?'':`<text x="${r}" y="164" text-anchor="end" style="fill:var(--soft)">${fV(dv).replace('.00','')} per step</text>`)}
+<path d="M${l} ${Y1(dv)}H${r}M${l} ${Y1(-dv)}H${r}M${l} ${Y1(2*dv)}H${r}M${l} ${Y1(-2*dv)}H${r}" stroke="var(--line)"/><path d="M${l} ${Y1(0)}H${r}" stroke="var(--soft)"/>
+${tick(Y1(2*dv),'+'+fV(2*dv).replace('.00',''))}${tick(Y1(0),'0')}${tick(Y1(-2*dv),'−'+fV(2*dv).replace('.00',''))}
+${held?`<path ${cl} d="${line(X,Y1,hs.t,hs.vg,hst)}" fill="none" stroke="var(--ghost)" stroke-width="2" stroke-dasharray="5 4"/>`:''}
+<path d="${line(X,Y1,R.t,R.vg,step)}" fill="none" stroke="var(--trace)" stroke-width="2.5" stroke-linejoin="round"/>
+${ttl(340,narrow?'Inputs, as the chip sees them':'Clock and a low input, as the chip sees them','')}
+<rect x="${l}" y="${Y2(p.VIH)}" width="${r-l}" height="${Math.max(0,Y2(p.VIL)-Y2(p.VIH))}" fill="var(--ghost)" opacity=".2"/>${bad}
+${tick(Y2(p.VIH),'VIH '+sig(p.VIH,3))}${tick(Y2(p.VIL),'VIL '+sig(p.VIL,3))}
+<text x="${r-6}" y="${((Y2(p.VIH)+Y2(p.VIL))/2+5).toFixed(1)}" text-anchor="end" style="fill:var(--soft)">undefined</text>
+<path d="${line(X,Y2,R.t,cp,step)}M${l} ${Y2(p.VOL)}H${r}" fill="none" stroke="var(--ghost)" stroke-width="1.5"/>
+<path d="${line(X,Y2,R.t,cs,step)}" fill="none" stroke="var(--trace)" stroke-width="2.5" stroke-linejoin="round"/><path d="${line(X,Y2,R.t,ls,step)}" fill="none" stroke="var(--trace)" stroke-width="2.5" stroke-linejoin="round"/>
+${Array.from({length:6},(_,i)=>narrow&&i===4?'':`<text x="${X(span*i/5)}" y="${tot-10}" text-anchor="${i?i===5?'end':'middle':'start'}" style="fill:var(--soft)">${sig(span*i/5*1e9,3)}${i===5?' ns':''}</text>`).join('')}
+<g id="cursor"></g>`;cursor()}
+function cursor(){
+  if(!G)return;const i=cur===null?R.kPeak:cur,x=G.X(R.t[i]);
+  $('cursor').innerHTML=`<path d="${G.H.map(h=>`M${x} ${h[0]}V${h[0]+h[1]}`).join('')}" stroke="var(--ink)" stroke-dasharray="3 3"/><circle cx="${x}" cy="${G.Y1(R.vg[i])}" r="5" fill="var(--trace)" stroke="var(--bg)" stroke-width="2"/>`;
+  const p=si(S);$('tread').textContent=`At ${fT(R.t[i])}: chip ground ${fV(R.vg[i])}, clock looks like ${clk(p,R.t[i],R.tB,R.nz[i]).toFixed(2).replace('-','−')} V`;board()}
+const at=e=>{const b=$('scope').getBoundingClientRect(),t=(e.clientX-b.left-G.l)/(G.r-G.l);cur=Math.max(0,Math.min(R.t.length-1,Math.round(t*(R.t.length-1))));cursor()};
+$('scope').addEventListener('pointermove',e=>{if(!raf)at(e)});$('scope').addEventListener('pointerdown',e=>{stop();at(e)});$('scope').addEventListener('pointerleave',()=>{if(!raf){cur=null;cursor()}});
+function stop(){cancelAnimationFrame(raf);raf=0;$('play').textContent='Play slowly'}
+$('play').addEventListener('click',()=>{if(raf){stop();cur=null;return cursor()}const t0=performance.now(),n=R.t.length;$('play').textContent='Stop';
+  const f=now=>{const q=(now-t0)/6000;if(q>=1){stop();cur=null;return cursor()}cur=Math.floor(q*(n-1));cursor();raf=requestAnimationFrame(f)};raf=requestAnimationFrame(f)});
+$('hold').addEventListener('click',()=>{held=held?null:{R,S:{...S}};$('hold').textContent=held?'Clear held trace':'Hold trace to compare';scope();facts()});
+$('copy').addEventListener('click',async()=>{const f=k=>`${FD[k].n}: ${S[k]}${FD[k].u?' '+FD[k].u:''}`,ks=Object.keys(FD).filter(k=>k!==(S.line?'C':'Z0'));
+  const s=`Ground bounce simulation\n${ks.map(f).join('\n')}\nDirection: ${S.rise?'low to high':'high to low'}\nLevels: VOH ${S.VOH}, VIH ${S.VIH}, VIL ${S.VIL}, VOL ${S.VOL} V, ${S.cmos?'CMOS':'TTL'} threshold\n\nLargest bounce: ${fV(R.big)} (up ${fV(R.up)}, down ${fV(R.down)})\nBook formula: ${fV(formula(si(S)))}\nMargin used: ${fP(R.used)}\n${$('verdict').children[1].textContent}: ${$('verdict').children[2].textContent}`;
+  try{await navigator.clipboard.writeText(s);$('copy').textContent='Copied'}catch{$('copy').textContent='Copy was blocked'}setTimeout(()=>$('copy').textContent='Copy results',1800)});
+
+/* ---------- numbers and verdict ---------- */
+function facts(){
+  $('big').textContent=fV(R.big);const d=held?`<div><dt>Held trace</dt><dd>${fV(held.R.big)}</dd></div>`:'';
+  $('facts').innerHTML=`<div><dt>Up / down</dt><dd>+${fV(R.up)} / −${fV(R.down)}</dd></div><div><dt>Input margin used</dt><dd>${fP(R.used)}</dd></div><div><dt>Book formula says</dt><dd>${fV(formula(si(S)))}</dd></div><div><dt>Real edge at the pin</dt><dd>${isFinite(R.edge)?fT(R.edge):'does not finish'}</dd></div><div><dt>Peak current</dt><dd>${sig(R.ipk*1e3,3)} mA</dd></div>${d}`;
+  const v=$('verdict'),hiSide=R.uH>=R.uL,u=R.used,m=hiSide?R.hi:R.lo,nz=hiSide?R.nUp:R.nDown,w=hiSide?R.wH:R.wL,deep=hiSide?S.VOH-R.nUp<S.VIL:S.VOL+R.nDown>S.VIH;
+  let c,b,t;
+  if(R.hi<=0||R.lo<=0){c='bad';b='No margin';t='These levels leave no margin, even with no bounce.'}
+  else if(u<=.5){c='ok';b='Safe';t=`Bounce uses ${fP(u)} of the ${fV(m)} margin. ${fV(m-nz)} is left for crosstalk, ringing and ground drop.`}
+  else if(u<=1){c='thin';b='Thin';t=`Bounce uses ${fP(u)} of the ${fV(m)} margin. Only ${fV(m-nz)} is left for all other noise.`}
+  else if(!deep){c='bad';b='Not safe';t=hiSide?`A high clock enters the undefined zone for ${fT(w)}. The flip-flop may clock twice.`:`A low input enters the undefined zone for ${fT(w)}. It may be read as high.`}
+  else{c='bad';b='Wrong reading';t=hiSide?`The high clock looks low to the chip, then high again. The flip-flop clocks twice.`:`A low input looks high to the chip.`}
+  v.className=c;v.children[0].textContent=fV(R.big);v.children[1].textContent=b;v.children[2].textContent=t}
+
+/* ---------- fixes ---------- */
+let FX=[];
+function fixes(){
+  const base=R.big;FX=[];const add=(n,o)=>FX.push([n,o]);
+  if(S.N>1)add(`Switch half as many outputs at once (${Math.ceil(S.N/2)})`,{N:Math.ceil(S.N/2)});
+  add(`Make the edge twice as slow (${sig(S.T*2)} ns)`,{T:sig(S.T*2)});
+  add(`Add 33 Ω in series with each output`,{Rs:S.Rs+33});
+  if(!S.line)add(`Halve the load (${sig(S.C/2)} pF)`,{C:sig(S.C/2)});
+  add(`Use twice as many ground pins (${S.pins*2})`,{pins:S.pins*2});
+  if(S.near&&S.pins>1)add('Spread the ground pins out',{near:0});
+  if(S.Lb>.3)add('Put a via right at the ground pin (0.3 nH)',{Lb:.3});
+  if(S.L>1)add('Change to a package with 1 nH pins',{L:1});
+  const q=FX.map(([n,o])=>{const s={...S,...o};return{n,o,m:measure(si(s),null,1600)}}).sort((a,b)=>a.m.big-b.m.big);FX=q;
+  $('fixes').innerHTML=base<5e-4?'<p>There is almost no bounce to reduce with these inputs.</p>':q.map((x,i)=>`<div class="fx"><span>${esc(x.n)}</span><span class="t"><i style="width:${Math.min(100,x.m.big/base*100).toFixed(1)}%"></i></span><span class="v">${fV(x.m.big)}, ${x.m.big<=base?'−':'+'}${Math.abs(Math.round((1-x.m.big/base)*100))}%</span><button type="button" data-i="${i}" aria-label="Apply: ${esc(x.n)}">Apply</button></div>`).join('')}
+$('fixes').addEventListener('click',e=>{const b=e.target.closest('button');if(b){keep('');S={...S,...FX[+b.dataset.i].o};preset=-1;go()}});
+
+/* ---------- sweep ---------- */
+let SW=null;
+function sweep(){
+  if(S.line&&sweepBy==='C')sweepBy='Z0';if(!S.line&&sweepBy==='Z0')sweepBy='C';
+  for(const o of $('sweepBy').options)o.hidden=o.disabled=o.value===(S.line?'C':'Z0');$('sweepBy').value=sweepBy;
+  const f=FD[sweepBy],lg=f.k==='log'||f.k==='log0',a=f.a,b=f.b,xs=f.k==='int'?Array.from({length:b-a+1},(_,i)=>a+i):Array.from({length:41},(_,i)=>lg?a*Math.pow(b/a,i/40):a+(b-a)*i/40);
+  const mm=Math.min(S.VOH-S.VIH,S.VIL-S.VOL),ev=v=>{const s=si({...S,[sweepBy]:v}),m=measure(s,null,1400);return{v,u:m.used,big:m.big,fo:mm>0?formula(s)*(s.cmos&&!(s.Cd>0)?.5:1)/mm:0}};
+  const W=Math.max(300,$('sweep').clientWidth),h=340,l=58,r=W-16,t=18,bt=h-52;$('sweep').setAttribute('viewBox',`0 0 ${W} ${h}`);
+  if(!(mm>0)){$('sweep').innerHTML=`<text x="${l}" y="60">These logic levels leave no margin to compare with.</text>`;$('sweepNote').textContent='';SW=null;return}
+  const pt=xs.map(ev),now=ev(S[sweepBy]),mx=Math.max(1.2,Math.min(8,Math.max(...pt.map(q=>q.u),now.u)*1.1)),st=[.25,.5,1,2].find(s=>mx/s<=5.5)||2,ym=Math.ceil(mx/st)*st;
+  const X=v=>{v=Math.max(a,Math.min(b,v));return l+(lg?Math.log(v/a)/Math.log(b/a):(v-a)/(b-a))*(r-l)},Y=u=>bt-Math.min(ym*1.5,u)/ym*(bt-t);
+  const P=k=>pt.map((q,i)=>(i?'L':'M')+X(q.v).toFixed(1)+' '+Y(q[k]).toFixed(1)).join('');
+  const tk=lg?[.05,.1,.3,.5,1,2,3,5,10,20,30,50,100,300,1000,3000,10000].filter(v=>v>=a&&v<=b):Array.from({length:6},(_,i)=>f.k==='int'?Math.round(a+(b-a)*i/5):sig(a+(b-a)*i/5));
+  let last=-99;const tx=tk.map(v=>{const x=X(v);if(x-last<44)return'';last=x;return`<text x="${x}" y="${bt+20}" text-anchor="${x>r-14?'end':'middle'}" style="fill:var(--soft)">${v}</text>`}).join('');
+  let ty='';for(let u=0;u<=ym+1e-9;u+=st)ty+=`<path d="M${l} ${Y(u)}H${r}" stroke="${Math.abs(u-1)<1e-9?'none':'var(--line)'}"/><text x="${l-8}" y="${Y(u)+5}" text-anchor="end" style="fill:var(--soft)">${Math.round(u*100)}%</text>`;
+  const nx=X(now.v),nyy=Y(now.u),right=nx>W*.6;
+  $('sweep').innerHTML=`<defs><clipPath id="sw"><rect x="${l}" y="${t}" width="${r-l}" height="${bt-t+1}"/></clipPath></defs><style>#sweep text{font-size:14px}</style>${ty}${tx}
+<rect x="${l}" y="${t}" width="${r-l}" height="${Math.max(0,Y(1)-t)}" fill="var(--bad)" opacity=".07"/><path d="M${l} ${Y(1)}H${r}" stroke="var(--bad)" stroke-width="1.5"/><text x="${l+8}" y="${Y(1)-7}" style="fill:var(--bad);font-weight:500">Margin all used</text>
+<g clip-path="url(#sw)" fill="none"><path d="${P('fo')}" stroke="var(--soft)" stroke-width="2" stroke-dasharray="6 5"/><path d="${P('u')}" stroke="var(--trace)" stroke-width="3" stroke-linejoin="round"/></g>
+<text x="${(l+r)/2}" y="${h-8}" text-anchor="middle">${f.n}${f.u?` (${f.u})`:''}</text>
+<circle cx="${nx}" cy="${Math.max(t,nyy)}" r="7" fill="var(--trace)" stroke="var(--bg)" stroke-width="2.5"/><g id="swc"></g>`;
+  SW={X,Y,pt,l,r,t,bt,f,W};
+  const w=pt.reduce((q,c)=>c.u<q.u?c:q),z=pt.reduce((q,c)=>c.u>q.u?c:q),ok=pt.filter(q=>q.u<=.5);
+  $('sweepNote').textContent=`The dot is your setting (${S[sweepBy]}${f.u?' '+f.u:''}). It uses ${fP(now.u)} of the margin. `+(ok.length===pt.length?'The bounce uses less than half of the margin over the whole range.':ok.length?`The bounce uses less than half of the margin ${ok[0]===pt[0]?`up to about ${sig(ok[ok.length-1].v,2)}`:`from about ${sig(ok[0].v,2)}`}${f.u?' '+f.u:''}${ok[0]===pt[0]?'':' upwards'}.`:'No setting of this input alone gets below half of the margin.')}
+$('sweepBy').addEventListener('change',e=>{sweepBy=e.target.value;sweep();save()});
+$('sweep').addEventListener('pointermove',e=>{if(!SW)return;const x=e.clientX-$('sweep').getBoundingClientRect().left,q=SW.pt.reduce((a,b)=>Math.abs(SW.X(b.v)-x)<Math.abs(SW.X(a.v)-x)?b:a),px=SW.X(q.v),rt=px>SW.W*.55;
+  $('swc').innerHTML=`<path d="M${px} ${SW.t}V${SW.bt}" stroke="var(--ink)" stroke-dasharray="3 3"/><circle cx="${px}" cy="${Math.max(SW.t,SW.Y(q.u))}" r="4.5" fill="var(--ink)"/><text x="${px+(rt?-10:10)}" y="${SW.t+16}" text-anchor="${rt?'end':'start'}" style="font-weight:600;paint-order:stroke;stroke:var(--bg);stroke-width:5">${sig(q.v,2)} ${SW.f.u}: ${fV(q.big)}, ${fP(q.u)}</text>`});
+$('sweep').addEventListener('pointerleave',()=>{if($('swc'))$('swc').innerHTML=''});
+
+/* ---------- book check ---------- */
+{const c=(o,m,n)=>{const p=si(mk({...PR[0][1],...o})),q=measure(p);return`<tr><td>${n}</td><td>${m}</td><td>${fV(formula(p))}</td><td>${fV(q.up)}</td></tr>`};
+$('check').tBodies[0].innerHTML=c({},'150 mV','74HC174, 3 outputs, 20 pF')+c({N:8},'–','Same chip, 8 outputs')+c(PR[1][1],'–','Octal latch, 8 × 160 pF')}
+
+/* ---------- run ---------- */
+const save=()=>{try{localStorage.setItem('bounce1',JSON.stringify({S,preset,sweepBy}))}catch{}};
+let late=0;
+function go(skip){
+  stop();cur=null;const p=si(S),w=need(p),d=nice.find(d=>d*1e-8>=w)||500,span=Math.max(w,d*1e-8);
+  R=measure(p,span);R.span=span;R.tB=Math.min(.55*p.T+.3e-9,R.t0-1.1*p.T);
+  R.kPeak=0;let m=-1;for(let i=0;i<R.t.length;i++)if(Math.abs(R.vg[i])>m*1.0001){m=Math.abs(R.vg[i]);R.kPeak=i}
+  $('undo').disabled=!past.length;sync(skip);facts();scope();cancelAnimationFrame(late);late=requestAnimationFrame(()=>{fixes();sweep();save()})}
+function start(d){let z=d&&d.S?d:null;if(!z)try{z=JSON.parse(localStorage.getItem('bounce1'))}catch{}
+  if(z&&z.S&&Object.keys(S).every(k=>typeof z.S[k]==='number'&&isFinite(z.S[k]))){S={...S,...z.S};preset=z.preset??-1;if(FD[z.sweepBy])sweepBy=z.sweepBy}
+  go();const ro=new ResizeObserver(()=>{scope();sweep()});ro.observe($('bench'));const io=new IntersectionObserver(e=>$('bench').classList.toggle('stuck',!e[0].isIntersecting&&e[0].boundingClientRect.top<0));io.observe($('board'));document.fonts?.ready.then(()=>scope())}
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({S,preset,sweepBy}));hot?.ready?hot.ready(start):start(hot?.data??{});
+}
+</script>
+</body></html>
